@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>我的桌宠</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body { margin: 0; overflow: hidden; background-color: transparent; touch-action: none; }
+      
+      #pet-container {
+        position: absolute;
+        top: 0;
+        left: 0;
+        /* 【改动1】：我们不锁死宽度，而是用高度来对齐 */
+        height: 160px; /* 假设你的待机小人大概是这么高 */
+        /* 为了让图片永远居中并且双脚贴着底边，防止忽高忽低 */
+        display: flex;
+        justify-content: center;
+        align-items: flex-end; 
+        transition: transform 2s cubic-bezier(0.2, 0, 0, 1);
+        user-select: none;
+        z-index: 50;
+      }
+      .dragging { transition: none !important; }
+      
+      #speech-bubble {
+        position: absolute;
+        top: -60px;
+        left: 50%;
+        /* 引入 CSS 变量来控制动态平移防遮挡，默认是 0 */
+        --shift-x: 0px;
+        transform: translateX(calc(-50% + var(--shift-x)));
+        background: white;
+        padding: 8px 16px;
+        border-radius: 16px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        white-space: nowrap;
+        font-weight: bold;
+        font-size: 14px;
+        display: none;
+        border: 2px solid #e0e7ff;
+        animation: bounce 1s infinite;
+        z-index: 20;
+      }
+      #speech-bubble::after {
+        content: '';
+        position: absolute;
+        bottom: -8px;
+        /* 小尾巴会基于气泡的偏移进行反推，始终死死指着小人的头顶 */
+        left: calc(50% - var(--shift-x));
+        transform: translateX(-50%);
+        border-width: 8px 8px 0;
+        border-style: solid;
+        border-color: white transparent transparent transparent;
+      }
+      
+      #pet-image { 
+        /* 【改动2】：核心在这！固定高度，宽度auto，这样不管你怎么换图，小人身高永远一致！ */
+        height: 160px; 
+        width: auto; 
+        cursor: grab; 
+        object-fit: contain; 
+        pointer-events: auto;
+        -webkit-user-drag: none; 
+        /* 防止切换图片时重心偏移，永远以两脚之间为中心点 */
+        transform-origin: bottom center;
+      }
+
+      #pet-image:active { cursor: grabbing; }
+      
+      #menu {
+        position: absolute;
+        /* 为了适配固定高度和自适应宽度，菜单位置也调整到了右侧自适应 */
+        left: 100%;
+        top: 0;
+        margin-left: 16px; 
+        background: white;
+        padding: 8px;
+        border-radius: 12px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        white-space: nowrap;
+        z-index: 30;
+      }
+      
+      @keyframes bounce {
+        0%, 100% { transform: translate(-50%, 0); }
+        50% { transform: translate(-50%, -25%); }
+      }
+
+      /* 漫步动作：轻微上下弹跳和左右摇摆 */
+      @keyframes walk-motion {
+        0%, 100% { translate: 0 0; rotate: 0deg; }
+        50% { translate: 0 -8px; rotate: 3deg; }
+      }
+
+      /* 应用漫步动画 */
+      .walking-anim { animation: walk-motion 0.6s infinite ease-in-out; }
+      
+      /* 隐藏模式（半透明头像） */
+      .hidden-mode {
+        opacity: 0.5 !important;
+        /* 只显示图片上半部分（头） */
+        clip-path: inset(0 0 65% 0); 
+        cursor: pointer;
+        /* 关键：缩小到 0.6 倍，并向上提一点位置，让它看起来像悬浮 */
+        transform: scale(0.6) translateY(-50px) !important;
+        transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1) !important;
+        filter: brightness(1.2); /* 亮一点，方便你找到它 */
+      }
+    </style>
+  </head>
+  <body>
+    <div class="p-8 text-gray-400">目前是网页测试模式，背景是白色的。<br>待会双击你可以看看黑色底是不是被滤掉了！</div>
+
+    <div id="pet-container">
+      <div id="speech-bubble">测试说话</div>
+      
+      <div id="menu" class="border border-gray-100">
+        <button id="btn-toggle-move" class="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-sm font-bold shadow cursor-pointer active:scale-95">🛑 金玉手</button>
+        <button id="btn-hide" class="px-4 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-sm font-bold shadow cursor-pointer active:scale-95">👻 杳无形</button>
+        <button id="btn-chat" class="px-4 py-2 bg-green-50 hover:bg-green-100 text-green-700 rounded-lg text-sm font-bold shadow cursor-pointer active:scale-95">💬 找他聊天</button>
+        <button id="btn-toggle-jiang" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-sm font-bold shadow cursor-pointer active:scale-95">🐺 开启犟了粥模式</button>
+        <button id="btn-close" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-bold shadow cursor-pointer active:scale-95">❌ 没事了</button>
+      </div>
+
+      <img id="pet-image" src="待机.png" alt="桌宠" draggable="false">
+    </div>
+
+    <!-- AI聊天框 -->
+    <div id="chat-modal" class="fixed bottom-0 left-0 w-full bg-white shadow-[0_-4px_10px_rgba(0,0,0,0.1)] rounded-t-2xl p-4 z-[100]" style="display: none;">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-sm font-bold text-gray-700">和桌宠聊天</span>
+        <button id="btn-chat-close" class="text-gray-400 hover:text-gray-600 text-lg">✖</button>
+      </div>
+      <div class="flex gap-2">
+        <input id="chat-input" type="text" class="flex-1 bg-gray-100 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-400" placeholder="想对我说什么？">
+        <button id="btn-chat-send" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow">发送</button>
+      </div>
+    </div>
+
+    <script>
+      const SPEECH_CONFIG = {
+        '待机': ["好无聊啊", "谁打22？","不挑了，觉也行","为什么这里不能用轻功？","八音八音八音是我","八音八音八音在干嘛"],
+        '开心': ["我们蒸蚌！", "♪太↘阳↗升↗起↗又↘落↗下↘↗","有手感了，再来一把！","oi!"],
+        '生气': ["太坏了", "到底怎么回事","我靠！"],
+        '大哭': ["我的双刀不是垃圾", "论剑是什么，怎么我一进去就被揍呜呜","要打就打我队友！"],
+        '犯困': ["再来一把就下","我还可以抗住","你还打吗？"]
+      };
+
+      const container = document.getElementById('pet-container');
+      const petImg = document.getElementById('pet-image');
+      const bubble = document.getElementById('speech-bubble');
+      const menu = document.getElementById('menu');
+      const btnToggleMove = document.getElementById('btn-toggle-move');
+      const btnHide = document.getElementById('btn-hide');
+      const btnClose = document.getElementById('btn-close');
+      const btnToggleJiang = document.getElementById('btn-toggle-jiang');
+
+      let isDragging = false;
+      let currentX = window.innerWidth / 2 - 64;
+      let currentY = window.innerHeight / 2 - 64;
+      let dragOffsetX = 0;
+      let dragOffsetY = 0;
+      let isClickMoved = false;
+      let currentEmotion = '待机';
+
+      let speechTimer = null;
+      let isAutoMoveEnabled = true; // 是否开启自由活动
+      let isHiddenMode = false;     // 是否处于隐身模式
+      let autoMoveTimer = null;
+      let lastHourNotified = -1; // 记录上次提醒的小时数，防止一分钟内重复响
+
+      // 【修改1】：升级位置更新函数，增加“自动拉回”逻辑
+      function updatePosition() {
+        // 先确保坐标不会变成负数（出左边/顶边）
+        currentX = Math.max(0, currentX);
+        currentY = Math.max(0, currentY);
+
+        // 再根据小人当前的胖瘦，确保不出右边和底边
+        const petWidth = petImg.offsetWidth || 128; // 如果还没加载出来，默认按128算
+        const maxX = window.innerWidth - petWidth;
+        const maxY = window.innerHeight - 160; // 160是固定的高度
+
+        if (currentX > maxX) currentX = maxX;
+        if (currentY > maxY) currentY = maxY;
+
+        container.style.transform = `translate(${currentX}px, ${currentY}px)`;
+      }
+      updatePosition(); 
+
+      // 只要你缩放浏览器窗口，小人就会自动往里挪，防止被夹在外面
+      window.addEventListener('resize', updatePosition); 
+
+      // 【修改2】：变脸后立刻检查位置，防止“身体变胖”挤出屏幕
+      function setEmotion(emotion) {
+        currentEmotion = emotion;
+        petImg.src = emotion + '.png'; 
+        // 图片加载需要一点点时间，我们等它换好图后立刻校准位置
+        setTimeout(updatePosition, 50); 
+      }
+
+      function showSpeech(text) {
+        bubble.innerText = text;
+        bubble.style.display = 'block';
+
+        // --- 动态气泡避障逻辑 ---
+        const petWidth = petImg.offsetWidth || 128;
+        const centerX = currentX + petWidth / 2; // 小人中心在屏幕上的绝对X坐标
+        const bubbleWidth = bubble.offsetWidth;
+        
+        let shiftX = 0;
+        // 1. 如果左边超出了屏幕边界，气泡向右推
+        if (centerX - bubbleWidth / 2 < 10) {
+          shiftX = (bubbleWidth / 2) - centerX + 10;
+        } 
+        // 2. 如果右边超出了屏幕边界，气泡向左推
+        else if (centerX + bubbleWidth / 2 > window.innerWidth - 10) {
+          shiftX = window.innerWidth - (centerX + bubbleWidth / 2) - 10;
+        }
+        
+        // 3. 顶部防遮挡（如果碰到了最天花板，气泡往下掉一点）
+        if (currentY < 70) {
+          bubble.style.top = '10px';  
+        } else {
+          bubble.style.top = '-60px'; // 恢复正常位置
+        }
+        
+        // 运用计算好的偏移量
+        bubble.style.setProperty('--shift-x', `${shiftX}px`);
+
+        
+        // 如果上次说话还没结束，先清除之前的闹钟
+        if(speechTimer) clearTimeout(speechTimer);
+        
+        // 设定一个4秒后的闹钟
+        speechTimer = setTimeout(() => {
+          // 1. 文字消失
+          bubble.style.display = 'none';
+          // 2. 重点：表情变回“待机”
+          setEmotion('待机'); 
+        }, 4000);
+      }
+
+      function triggerRandom() {
+        // 根据是否开启了模式，决定当前用哪个语言库
+        const currentConfig = isJiangMode ? JIANG_SPEECH_CONFIG : SPEECH_CONFIG;
+        
+        // 1. 从字卡库里随机选一个心情
+        const emotionKeys = Object.keys(currentConfig);
+        const emotion = emotionKeys[Math.floor(Math.random() * emotionKeys.length)];
+        
+        // 2. 根据选中的心情，从它的分类里随机选一句话
+        const speeches = currentConfig[emotion];
+        const speech = speeches[Math.floor(Math.random() * speeches.length)];
+        
+        // 3. 执行：变脸 + 说话
+        setEmotion(emotion);
+        showSpeech(speech);
+      }
+
+      // --- 新增：整点检查逻辑 ---
+      function checkHourlyReminder() {
+        const now = new Date();
+        const hour = now.getHours();
+        const minute = now.getMinutes();
+
+        // 只要到了0分，且这个小时还没提醒过
+        if (minute === 0 && lastHourNotified !== hour) {
+          lastHourNotified = hour; // 记录下来
+          
+          // 1. 强制解除隐身跳出来
+          if (isHiddenMode) {
+            isHiddenMode = false;
+            petImg.classList.remove('hidden-mode');
+            // 回到屏幕边缘内一点的位置
+            currentX = Math.min(window.innerWidth - petImg.offsetWidth, 20);
+            currentY = window.innerHeight - 180;
+            updatePosition();
+          }
+
+          // 2. 根据时段分配表情和台词
+          let emotion = '开心';
+          let speech = `已经 ${hour} 点整啦！`;
+          
+          if (hour >= 0 && hour <= 5) {
+            emotion = '犯困';
+            speech = `都 ${hour} 点了，修仙呢？好困呀...`;
+          } else if (hour >= 14 && hour <= 16) {
+            emotion = '犯困';
+            speech = `下午 ${hour} 点，睡个午觉或者喝奶茶吧~`;
+          }
+
+          // 如果是犟了粥模式，强制摧毁报时逻辑，从新库里乱抽一句
+          if (isJiangMode) {
+             const jiangEmotions = Object.keys(JIANG_SPEECH_CONFIG);
+             emotion = jiangEmotions[Math.floor(Math.random() * jiangEmotions.length)];
+             const speeches = JIANG_SPEECH_CONFIG[emotion];
+             speech = speeches[Math.floor(Math.random() * speeches.length)];
+          }
+          
+          // 3. 强制变脸说话
+          setEmotion(emotion);
+          showSpeech(speech);
+        }
+      }
+      // 每秒钟偷看一次手表
+      setInterval(checkHourlyReminder, 1000);
+      // ------------------------
+
+      // 当移动到位时（动画结束），移除走路的摇摆动作
+      container.addEventListener('transitionend', () => {
+        petImg.classList.remove('walking-anim');
+      });
+
+      autoMoveTimer = setInterval(() => {
+        // 如果不在拖拽、没开菜单、且不是视频模式
+        if(!isDragging && menu.style.display !== 'flex' && currentEmotion !== 'vedio' && isAutoMoveEnabled && !isHiddenMode) {
+          // 动态计算边界：屏幕宽度减去小人当前的实际宽度
+          const maxX = window.innerWidth - petImg.offsetWidth;
+          // 屏幕高度减去小人高度（160px），确保脚在底线上
+          const maxY = window.innerHeight - 160;
+          
+          // 加上走路动作
+          petImg.classList.add('walking-anim');
+          // 设置走路总共花的时间（秒数越大走得越慢）
+          container.style.transitionDuration = '3.5s'; 
+
+          // 随机算个新坐标并走过去
+          currentX = Math.max(0, Math.min(maxX, currentX + (Math.random() - 0.5) * 600));
+          currentY = Math.max(0, Math.min(maxY, currentY + (Math.random() - 0.5) * 600));
+          updatePosition();
+
+          // 概率触发随机表情/说话
+          if(Math.random() < 0.3) triggerRandom();
+        }
+      }, 6500);
+
+      petImg.addEventListener('pointerdown', (e) => {
+        e.target.setPointerCapture(e.pointerId);
+        isDragging = true;
+        isClickMoved = false;
+        container.classList.add('dragging'); 
+        const rect = container.getBoundingClientRect();
+        dragOffsetX = e.clientX - rect.left;
+        dragOffsetY = e.clientY - rect.top;
+      });
+
+      petImg.addEventListener('pointermove', (e) => {
+        if(isDragging) {
+          isClickMoved = true; 
+          // 动态宽度计算，确保身体不超左边（0）和右边（maxX）
+          currentX = Math.max(0, Math.min(window.innerWidth - petImg.offsetWidth, e.clientX - dragOffsetX));
+          // 动态高度计算，确保脚贴底
+          currentY = Math.max(0, Math.min(window.innerHeight - 160, e.clientY - dragOffsetY));
+          updatePosition();
+          if(currentEmotion !== 'vedio') setEmotion('待机'); 
+        }
+      });
+
+      petImg.addEventListener('pointerup', (e) => {
+        e.target.releasePointerCapture(e.pointerId);
+        isDragging = false;
+        container.classList.remove('dragging'); 
+      });
+
+      let clickTimeout = null;
+      petImg.addEventListener('click', (e) => {
+        if(isClickMoved || currentEmotion === 'vedio' || isHiddenMode) return;
+
+        if (clickTimeout !== null) {
+          clearTimeout(clickTimeout);
+          clickTimeout = null;
+          if(currentEmotion !== 'vedio') {
+            bubble.style.display = 'none'; 
+            // 必须先让他显示出来，浏览器才能量出它有多大
+            menu.style.display = 'flex';   
+
+            // --- 动态菜单避障逻辑 ---
+            const petWidth = petImg.offsetWidth || 128;
+            const menuWidth = menu.offsetWidth;
+            const menuHeight = menu.offsetHeight;
+
+            // 1. 判断左右：如果小人右半边没位置了，就把它翻到左肩去
+            if (currentX + petWidth + menuWidth + 20 > window.innerWidth) {
+              menu.style.left = 'auto';
+              menu.style.right = '100%';
+              menu.style.marginLeft = '0';
+              menu.style.marginRight = '16px';
+            } else {
+              // 右边很空，恢复默认右肩展示
+              menu.style.right = 'auto';
+              menu.style.left = '100%';
+              menu.style.marginRight = '0';
+              menu.style.marginLeft = '16px';
+            }
+
+            // 2. 判断上下：如果底部顶出屏幕边界了，就把菜单倒着向上展开
+            if (currentY + menuHeight > window.innerHeight) {
+              menu.style.top = 'auto';
+              menu.style.bottom = '0'; // 贴脚往上拉
+            } else {
+              menu.style.bottom = 'auto';
+              menu.style.top = '0';    // 贴头往下拉
+            }
+          }
+        } else {
+          clickTimeout = setTimeout(() => {
+            clickTimeout = null;
+            menu.style.display = 'none'; 
+            triggerRandom();             
+          }, 250); 
+        }
+      });
+
+      btnClose.addEventListener('click', () => {
+        menu.style.display = 'none';
+      });
+
+      // 新增：犟了粥模式的开关逻辑
+      btnToggleJiang.addEventListener('click', () => {
+        isJiangMode = !isJiangMode; // 切换开启/关闭状态
+        btnToggleJiang.innerText = isJiangMode ? "🐺 关闭犟了粥模式" : "🐺 开启犟了粥模式";
+        menu.style.display = 'none'; // 点完让菜单消失
+        
+        if(isJiangMode) {
+          showSpeech("原来是犟了粥来了");
+          setEmotion('生气'); // 开大招时顺便换个表情
+        } else {
+          showSpeech("不跟你犟了"); 
+          setEmotion('待机');
+        }
+      });
+      // 【修改5】：点击解穴/金玉手时，也会从各自的池子里随机说话
+      btnToggleMove.addEventListener('click', () => {
+        isAutoMoveEnabled = !isAutoMoveEnabled;
+        btnToggleMove.innerText = isAutoMoveEnabled ? "🛑 金玉手" : "🚶‍♂️ 解穴";
+        menu.style.display = 'none';
+
+        if(isAutoMoveEnabled) {
+          const movePhrases = [
+            "算你识相", 
+            "占位"
+          ];
+          const randomMove = movePhrases[Math.floor(Math.random() * movePhrases.length)];
+          showSpeech(randomMove);
+        } else {
+          const stopPhrases = [
+            "你又定我，我要告到开封府去", 
+            "你把我当千夜整啊？"
+          ];
+          const randomStop = stopPhrases[Math.floor(Math.random() * stopPhrases.length)];
+          showSpeech(randomStop);
+        }
+      });
+
+      // 【修改3】：修正隐藏模式，不让它钻出屏幕，只允许贴边
+      btnHide.addEventListener('click', () => {
+        isHiddenMode = true;
+        const petWidth = petImg.offsetWidth;
+        
+        const centerX = window.innerWidth / 2;
+        if (currentX + petWidth / 2 < centerX) {
+          currentX = 0; // 贴死左边，不往外钻
+        } else {
+          currentX = window.innerWidth - (petWidth * 0.6); // 贴死右边（考虑了缩小0.6倍后的宽度）
+        }
+
+        currentY = window.innerHeight - 180;
+
+        petImg.classList.add('hidden-mode');
+        container.style.transitionDuration = '0.5s';
+        updatePosition();
+
+        menu.style.display = 'none';
+        bubble.style.display = 'none';
+      });
+
+      // 【修改4】：唤醒时强制全身回归屏幕
+      petImg.addEventListener('click', () => {
+        if(isHiddenMode) {
+          isHiddenMode = false;
+          petImg.classList.remove('hidden-mode');
+          
+          // 给一点点缓冲距离，确保不贴死边缘
+          const buffer = 10;
+          const petWidth = petImg.offsetWidth;
+          
+          if (currentX < buffer) currentX = buffer; 
+          if (currentX > window.innerWidth - petWidth - buffer) {
+            currentX = window.innerWidth - petWidth - buffer;
+          }
+          
+          // 延迟执行一点点，等缩放动画完成再对齐
+          setTimeout(updatePosition, 100); 
+
+          const wakeupPhrases = [
+            "这都被你找到了", 
+            "开没开自己心里有数！",
+            "要举报你了"
+          ];
+          // 就像抽签一样随机选一个
+          const selectedPhrase = wakeupPhrases[Math.floor(Math.random() * wakeupPhrases.length)];
+          showSpeech(selectedPhrase);
+        }
+      });
+
+      // --- 新增：本地关键词聊天逻辑 ---
+      const btnChat = document.getElementById('btn-chat');
+      const chatModal = document.getElementById('chat-modal');
+      const btnChatClose = document.getElementById('btn-chat-close');
+      const btnChatSend = document.getElementById('btn-chat-send');
+      const chatInput = document.getElementById('chat-input');
+
+      // 本地大脑词库：前面 keys 是检测你说了什么词，后面 replies 是随机挑选回复
+      const LOCAL_CHAT_DICT = [
+        { keys: ["早", "hi", "哈喽", "hello"], replies: [ "朕知道了", "爱卿平身"] },
+        { keys: ["应温融","融融","荣荣","蓉蓉"], replies: [ "叫你融姐干嘛","你唤我，总归是要来的"] },
+        { keys: ["殷文","文荣"], replies: [ "能不能打对我的名字！"] },
+        { keys: ["你好"], replies: [ "我不好","到底是谁好？","我哪里好？嗯？说话！"] },
+        { keys: ["哈","哈哈"], replies: [ "哈，哈基米喔南北绿豆~"] },
+        { keys: ["别","不"], replies: [ "不听不听，王八念经","那我不管"] },
+        { keys: ["想"], replies: [ "别爱姐，姐只是传说","你在想什么？"] },
+        { keys: ["唱","唱歌"], replies: [ "我嘴巴没电了唱不了","我耳朵坏了听不见"] },
+        { keys: ["不是"], replies: [ "不是什么？","哦","行了朕知道了"] },
+        { keys: ["宝宝"], replies: [ "你的宝宝已到期，是否包月续费？退订请回复“TD”"] },
+        { keys: ["TD"], replies: [ "你已订购成功，赶紧给应温融转200块钱"] },
+        { keys: ["笨", "傻", "蠢", "呆", "猪"], replies: ["反弹！", "哟，自我介绍呢？", "啊，你在说谁啊？","宝宝别骂自己，我会心疼"] },
+        { keys: ["干嘛","哪里","干什么", "在吗", "无聊"], replies: ["在等你群策", "在想你什么时候帮我打无我", "在算你的银行卡密码"] },
+        { keys: ["晚安", "睡", "困"], replies: ["就知道睡", "傻孩子，睡去吧", "一说正事你就要睡","睡多了会变傻的！"] },
+        { keys: ["吃", "饿", "饭"], replies: ["我想吃蜜雪冰城芒果雪王大圣代加珍珠！", "吃什么？我也要吃", "诚招兼职，工作是请我吃饭","一天天就知道吃"] }
+      ];
+      // 默认兜底：如果你说的词上面全没匹配到，就随机回这些
+      const FALLBACK_REPLIES = [
+        "叽里咕噜说什么呢？", 
+        "听不懂，想睡觉了", 
+        "阿巴阿巴阿巴...", 
+        "啊对对对",
+        "急死我了，这句话词库里没有啊", 
+        "你有种说点我词库里有的", 
+        "(假装没听见)"
+      ];
+
+      // --- 新增：大招犟了粥模式的专属词库和变量 ---
+      let isJiangMode = false; // 记录是否开启了犟了粥模式
+
+      // 1. 犟了粥模式下的待机/随机闲聊词库（你可以在这里补充）
+      const JIANG_SPEECH_CONFIG = {
+        '待机': ["死犟了粥", "死宝宝","就知道抓那个死福瑞"],
+        '生气': ["死犟了粥", "坏宝宝！","宝宝你是个坏宝宝"],
+        '开心': ["犟了粥你平时是不是在演我！", "宝宝蒸蚌！","你是一个好宝宝","mua~"],
+        '大哭': ["死犟了粥为什么不喊我群策！", "呜呜宝宝你怎么是个傻子啊","怎么办啊，你居然是个傻宝宝"],
+        '犯困': ["死犟了粥，不准睡","死犟了粥为什么还不睡？！","死宝宝就知道睡"]
+      };
+
+      // 2. 犟了粥模式下的专门聊天匹配词库（你可以在这里补充）
+      const JIANG_CHAT_DICT = [
+        { keys: ["早", "hi", "哈喽", "hello"], replies: [ "我不好", "哟，把我当成哪只狗了？","你什么时候这么温柔了？"] },
+        { keys: ["你好"], replies: [ "我不好","到底是谁好？","我哪里好？嗯？说话！"] },
+        { keys: ["哈","哈哈"], replies: [ "哈，哈基米喔南北绿豆~","死犟了粥就知道哈"] },
+        { keys: ["应温融"], replies: [ "叫你融姐干嘛","死犟了粥喊我干什么？"] },
+        { keys: ["殷文","文荣"], replies: [ "能不能打对我的名字！"] },
+        { keys: ["别","不"], replies: [ "不听不听，王八念经","那我不管","死犟了粥，我要把你嘴捐掉"] },
+        { keys: ["想"], replies: [ "别爱姐，姐只是传说","你又在想什么呢，死宝宝？"] },
+        { keys: ["唱","唱歌"], replies: [ "我嘴巴没电了唱不了","我耳朵坏了听不见","宝宝宝宝，我要听你唱歌！"] },
+        { keys: ["不是"], replies: [ "死犟了粥，你又不是什么？","哦，死宝宝"] },
+        { keys: ["宝宝"], replies: [ "你的宝宝已到期，是否包月续费？退订请回复“TD”","你到底几个宝宝？"] },
+        { keys: ["TD"], replies: [ "你已订购成功，赶紧给应温融转200块钱"] },
+        { keys: ["笨", "傻", "蠢", "呆", "猪","死"], replies: ["死犟了粥就知道骂我","坏宝宝别骂自己，我会心疼","傻宝宝，不准再骂自己了！"] },
+        { keys: ["干嘛","哪里","干什么", "在吗", "无聊"], replies: ["死犟了粥，在等你群策", "在想你什么时候帮我打无我", "在算你的银行卡密码"] },
+        { keys: ["晚安", "睡", "困"], replies: ["就知道睡", "傻宝宝，睡去吧", "一说正事这个死犟了粥就要睡","睡多了会变成傻宝宝的！"] },
+        { keys: ["吃", "饿", "饭"], replies: ["我想吃蜜雪冰城芒果雪王大圣代加珍珠！", "吃什么？我也要吃", "死犟了粥为什么不请我吃饭","坏宝宝一天天就知道吃"] }
+      ];
+
+      // 3. 犟了粥模式下的聊天兜底回复（没匹配到关键词时用）
+      const JIANG_FALLBACK = ["死犟了粥能不能挑我词库里有的聊？", "死宝宝我听不懂你在说什么？","说啥呢，词库里也没有这个啊"];
+
+      // 1. 点击聊天按钮，直接弹窗输入框
+      btnChat.addEventListener('click', () => {
+        menu.style.display = 'none'; 
+        chatModal.style.display = 'block'; 
+        chatInput.focus();
+      });
+
+      // 2. 关闭聊天框
+      btnChatClose.addEventListener('click', () => {
+        chatModal.style.display = 'none';
+      });
+
+      // 3. 核心：在词库里找预设好的回答
+      function sendChatMessage() {
+        const text = chatInput.value.trim();
+        if (!text) return;
+
+        chatInput.value = '';
+        chatModal.style.display = 'none';
+        
+        let finalReply = "";
+
+        // 核心拦截：根据模式决定当前用哪套字典和兜底库
+        const activeDict = isJiangMode ? JIANG_CHAT_DICT : LOCAL_CHAT_DICT;
+        const activeFallback = isJiangMode ? JIANG_FALLBACK : FALLBACK_REPLIES;
+
+        // 遍历选中的词表去匹配
+        for (let item of activeDict) {
+          if (item.keys.some(k => text.includes(k))) {
+            // 匹配到了，就在他的回复列表里随机抓一句出来
+            finalReply = item.replies[Math.floor(Math.random() * item.replies.length)];
+            break; // 找到了就不往下找了
+          }
+        }
+        
+        // 如果上面一圈都没匹配上关键词，就用选中的兜底回复
+        if (!finalReply) {
+          finalReply = activeFallback[Math.floor(Math.random() * activeFallback.length)];
+        }
+
+        // 稍微延迟0.3秒回复，显得它像在思考或者打字
+        setTimeout(() => {
+          // 如果它回复了生气的话题词（比如"哼"、"秃"），就切换生气表情，否则就开心
+          if (finalReply.includes('哼') || finalReply.includes('秃猪')) {
+            setEmotion('生气');
+          } else {
+            setEmotion('开心'); 
+          }
+          showSpeech(finalReply);
+        }, 300);
+      }
+
+      // 点击或者按回车/手机确认键都能发消息
+      btnChatSend.addEventListener('click', sendChatMessage);
+      chatInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') sendChatMessage();
+      });
+      // ------------------------
+
+    </script>
+  </body>
+</html>
